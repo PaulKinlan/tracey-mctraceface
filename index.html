@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Trace AI Studio — Tracey McTraceface</title>
+  <link rel="stylesheet" href="/src/client/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#sketchCanvas">Skip to drawing canvas</a>
+
+  <header class="app-header">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">✏️</div>
+      <div>
+        <h1 class="brand-title">Trace AI Studio</h1>
+        <p class="brand-subtitle">Sketch-to-Artwork with Gemini Nano Banana 2.1</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div class="status-pill" id="authStatusPill" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="authStatusText">Checking key…</span>
+      </div>
+
+      <div class="theme-control">
+        <label for="themeSelect" class="sr-only">Color theme</label>
+        <select id="themeSelect" aria-label="Color theme">
+          <option value="system">Theme: System</option>
+          <option value="light">Theme: Light</option>
+          <option value="dark">Theme: Dark</option>
+        </select>
+      </div>
+
+      <button type="button" id="openApiKeyBtn" class="btn btn-secondary">
+        🔑 API Key
+      </button>
+
+      <button type="button" id="openHelpBtn" class="btn btn-ghost" aria-label="Keyboard shortcuts and help">
+        ? Help
+      </button>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <!-- Live Status & Toast Banner -->
+    <div id="statusBanner" class="status-banner" role="status" aria-live="polite" hidden>
+      <span id="statusSpinner" class="colorful-spinner" hidden aria-hidden="true"></span>
+      <span id="statusBannerText"></span>
+    </div>
+
+    <!-- Drawing & AI Controls -->
+    <section class="controls-dock" aria-label="Drawing and AI generation controls">
+      <div class="control-row drawing-controls">
+        <div class="control-group" role="group" aria-label="Drawing tools">
+          <button type="button" id="toolPenBtn" class="btn btn-tool active" aria-pressed="true" title="Pen tool (B)">
+            Pen
+          </button>
+          <button type="button" id="toolEraserBtn" class="btn btn-tool" aria-pressed="false" title="Eraser tool (E)">
+            Eraser
+          </button>
+        </div>
+
+        <div class="control-group" role="group" aria-label="History">
+          <button type="button" id="undoBtn" class="btn btn-secondary" disabled title="Undo (Ctrl/Cmd+Z)">
+            ↩ Undo
+          </button>
+          <button type="button" id="redoBtn" class="btn btn-secondary" disabled title="Redo (Ctrl/Cmd+Shift+Z)">
+            ↪ Redo
+          </button>
+          <span id="historyCount" class="muted-meta" aria-live="polite">0 steps</span>
+        </div>
+
+        <div class="control-group palette-group" role="group" aria-label="Brush colors">
+          <div id="colorSwatches" class="swatch-row"></div>
+          <label for="brushColorPicker" class="control-label">Custom</label>
+          <input type="color" id="brushColorPicker" value="#111827" title="Custom brush color">
+        </div>
+
+        <div class="control-group">
+          <label for="brushSizeInput" class="control-label">
+            Size: <strong id="brushSizeValue">4px</strong>
+          </label>
+          <input type="range" id="brushSizeInput" min="1" max="36" value="4">
+          <span id="brushPreviewDot" class="brush-preview-dot" aria-hidden="true"></span>
+        </div>
+
+        <div class="control-group">
+          <input type="checkbox" id="pressureToggle" checked>
+          <label for="pressureToggle" class="control-label">Stylus pressure</label>
+        </div>
+
+        <div class="control-group">
+          <label for="canvasSizeSelect" class="control-label">Resolution</label>
+          <select id="canvasSizeSelect">
+            <option value="512">512 × 512</option>
+            <option value="768">768 × 768</option>
+            <option value="1024" selected>1024 × 1024</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="refImageInput" class="btn btn-secondary file-trigger">
+            🖼 Trace Reference
+          </label>
+          <input type="file" id="refImageInput" accept="image/*" class="sr-only">
+          <label for="refOpacityInput" class="control-label">Ref opacity</label>
+          <input type="range" id="refOpacityInput" min="10" max="90" value="35" disabled>
+          <button type="button" id="clearRefBtn" class="btn btn-ghost" hidden>
+            Clear Ref
+          </button>
+        </div>
+
+        <div class="control-group push-right">
+          <button type="button" id="clearCanvasBtn" class="btn btn-danger" disabled title="Clear canvas (Ctrl/Cmd+N)">
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div class="control-row ai-controls">
+        <div class="control-group grow-sm">
+          <label for="styleSelect" class="control-label">Style</label>
+          <select id="styleSelect"></select>
+        </div>
+
+        <div class="control-group grow-sm">
+          <label for="modelSelect" class="control-label">Model</label>
+          <select id="modelSelect"></select>
+          <input
+            type="text"
+            id="customModelInput"
+            placeholder="Custom Gemini model ID…"
+            aria-label="Custom Gemini model identifier"
+            hidden
+          >
+          <button type="button" id="refreshModelsBtn" class="btn btn-ghost" title="Fetch live models using your API key">
+            ↻ Live
+          </button>
+        </div>
+
+        <div class="control-group grow-lg">
+          <label for="promptInput" class="control-label">Guidance</label>
+          <input
+            type="text"
+            id="promptInput"
+            maxlength="500"
+            placeholder="Optional detail (e.g. warm sunset light, mossy stone, isometric)…"
+          >
+        </div>
+
+        <div class="control-group">
+          <input type="checkbox" id="autoGenerateToggle" checked>
+          <label for="autoGenerateToggle" class="control-label">Auto-generate</label>
+        </div>
+
+        <div class="control-group">
+          <input type="checkbox" id="carryoverToggle" disabled>
+          <label for="carryoverToggle" class="control-label">Carry over AI</label>
+        </div>
+
+        <div class="control-group push-right">
+          <button type="button" id="generateBtn" class="btn btn-primary" disabled title="Generate artwork (Ctrl/Cmd+Enter)">
+            ✨ Generate
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Split-Pane Studio Workspace -->
+    <section class="workspace-grid" aria-label="Sketch and AI artwork studio">
+      <!-- Sketch Pane -->
+      <article class="studio-pane" aria-labelledby="sketchPaneHeading">
+        <div class="pane-header">
+          <h2 id="sketchPaneHeading" class="pane-title">1. Sketch Pad</h2>
+          <span id="pointerMeta" class="muted-meta">Ready for mouse, touch, or stylus</span>
+        </div>
+
+        <div class="stage-frame">
+          <div id="sketchStage" class="canvas-stage">
+            <img id="refBgImage" class="ref-bg-image" alt="Reference tracing layer" hidden>
+            <canvas
+              id="sketchCanvas"
+              width="1024"
+              height="1024"
+              tabindex="0"
+              aria-label="Drawing canvas — draw with mouse, touch, or stylus"
+            ></canvas>
+            <div id="generationOverlay" class="generation-overlay" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="pane-footer">
+          <span id="canvasDimsLabel" class="muted-meta">1024 × 1024 px</span>
+          <span class="muted-meta">Tip: Drop an image onto the canvas to trace it</span>
+        </div>
+      </article>
+
+      <!-- AI Output & Compare Pane -->
+      <article class="studio-pane" aria-labelledby="outputPaneHeading">
+        <div class="pane-header">
+          <h2 id="outputPaneHeading" class="pane-title">2. AI Artwork</h2>
+          <div class="segmented-control" role="group" aria-label="Output view mode">
+            <button type="button" class="seg-btn active" data-view-mode="ai" aria-pressed="true">AI Only</button>
+            <button type="button" class="seg-btn" data-view-mode="compare" aria-pressed="false" disabled>Before / After</button>
+            <button type="button" class="seg-btn" data-view-mode="overlay" aria-pressed="false" disabled>Trace Overlay</button>
+          </div>
+        </div>
+
+        <div class="stage-frame">
+          <div id="outputStage" class="output-stage">
+            <div id="outputPlaceholder" class="output-placeholder">
+              <p class="placeholder-title">Draw on the left to begin</p>
+              <p class="placeholder-desc">
+                Your sketch is transformed into artwork using <strong id="placeholderModelName">gemini-nano-banana-2.1</strong>.
+              </p>
+            </div>
+
+            <div id="outputViewer" class="output-viewer" hidden>
+              <img id="aiOutputImage" class="stage-image" alt="Generated AI artwork">
+              <img id="compareSketchImage" class="stage-image compare-sketch" alt="Original sketch comparison overlay" hidden>
+              <div id="compareDivider" class="compare-divider" hidden aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="compareSliderRow" class="compare-slider-row" hidden>
+          <label for="compareRange" class="control-label">Split Compare:</label>
+          <input type="range" id="compareRange" min="0" max="100" value="50">
+          <span id="comparePercent" class="muted-meta">50%</span>
+        </div>
+
+        <div class="pane-footer">
+          <span id="outputMeta" class="muted-meta">No generation yet</span>
+          <div class="pane-actions">
+            <button type="button" id="retraceBtn" class="btn btn-secondary" disabled title="Send this AI output to the sketch reference layer so you can draw over it">
+              🔁 Re-trace Output
+            </button>
+            <button type="button" id="downloadBtn" class="btn btn-success" disabled title="Download PNG (Ctrl/Cmd+S)">
+              ⬇ Download PNG
+            </button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Local Gallery History -->
+    <section class="gallery-section" aria-labelledby="galleryHeading">
+      <div class="gallery-header">
+        <div>
+          <h2 id="galleryHeading" class="pane-title">Local Studio History</h2>
+          <p class="muted-meta">Saved privately in your browser (IndexedDB). Never uploaded to a server.</p>
+        </div>
+        <button type="button" id="clearHistoryBtn" class="btn btn-ghost" hidden>
+          Clear History
+        </button>
+      </div>
+      <div id="galleryGrid" class="gallery-grid">
+        <p id="galleryEmpty" class="muted-meta">Generated artworks will appear here.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>
+      Trace AI Studio · Powered by Cloudflare Workers &amp; Google Gemini ·
+      BYOK keys stay in your browser and are sent via <code>X-Gemini-Api-Key</code> over HTTPS.
+    </p>
+  </footer>
+
+  <!-- BYOK API Key & Access Token Dialog -->
+  <dialog id="apiKeyDialog" closedby="any" aria-labelledby="apiKeyDialogTitle">
+    <div class="dialog-card">
+      <div class="dialog-header">
+        <h2 id="apiKeyDialogTitle">Gemini API Key Settings</h2>
+        <button type="button" id="closeApiKeyDialogBtn" class="btn btn-ghost" aria-label="Close dialog">✕</button>
+      </div>
+
+      <p class="dialog-copy">
+        Enter your own Gemini API key to generate artwork. Keys are stored only in your browser and sent via the
+        <code>X-Gemini-Api-Key</code> header (never cookies).
+        <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">
+          Get a Gemini API key ↗
+        </a>
+      </p>
+
+      <form id="apiKeyForm" class="dialog-form">
+        <div id="existingKeyBanner" class="existing-key-banner" hidden>
+          <span>A credential is currently configured in this browser.</span>
+          <button type="button" id="removeKeyBtn" class="btn btn-danger btn-sm">Remove</button>
+        </div>
+
+        <div class="field-group">
+          <label for="apiKeyInput">Gemini API Key (BYOK)</label>
+          <div class="input-with-action">
+            <input
+              type="password"
+              id="apiKeyInput"
+              name="apiKey"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="AIza..."
+            >
+            <button type="button" id="toggleKeyVisibilityBtn" class="btn btn-ghost btn-sm" aria-pressed="false">
+              Show
+            </button>
+          </div>
+        </div>
+
+        <details id="serverTokenSection" class="token-details">
+          <summary>Optional: Server Access Token (if enabled by host)</summary>
+          <div class="field-group">
+            <label for="accessTokenInput">Access Token (<code>X-Access-Token</code>)</label>
+            <input
+              type="password"
+              id="accessTokenInput"
+              name="accessToken"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Optional host access token…"
+            >
+            <p id="serverKeyNotice" class="muted-meta"></p>
+          </div>
+        </details>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="rememberKeyCheckbox" checked>
+          <label for="rememberKeyCheckbox">Remember in this browser (localStorage); uncheck for session-only</label>
+        </div>
+
+        <p id="apiKeyError" class="form-error" role="alert" hidden></p>
+
+        <div class="dialog-actions">
+          <button type="button" id="cancelApiKeyBtn" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Shortcuts & Help Dialog -->
+  <dialog id="helpDialog" closedby="any" aria-labelledby="helpDialogTitle">
+    <div class="dialog-card">
+      <div class="dialog-header">
+        <h2 id="helpDialogTitle">Studio Shortcuts &amp; Tips</h2>
+        <button type="button" id="closeHelpDialogBtn" class="btn btn-ghost" aria-label="Close help dialog">✕</button>
+      </div>
+
+      <dl class="shortcut-list">
+        <div><dt><kbd>Ctrl / Cmd</kbd> + <kbd>Enter</kbd></dt><dd>Generate AI artwork now</dd></div>
+        <div><dt><kbd>Ctrl / Cmd</kbd> + <kbd>Z</kbd></dt><dd>Undo stroke (up to 40 steps)</dd></div>
+        <div><dt><kbd>Ctrl / Cmd</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></dt><dd>Redo stroke</dd></div>
+        <div><dt><kbd>Ctrl / Cmd</kbd> + <kbd>S</kbd></dt><dd>Download current AI PNG</dd></div>
+        <div><dt><kbd>Ctrl / Cmd</kbd> + <kbd>N</kbd></dt><dd>Clear sketch canvas</dd></div>
+        <div><dt><kbd>B</kbd> / <kbd>E</kbd></dt><dd>Switch between Pen and Eraser</dd></div>
+        <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Decrease / increase brush size</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Open this help dialog</dd></div>
+      </dl>
+
+      <p class="dialog-copy">
+        <strong>Iterative Re-trace:</strong> Click <em>Re-trace Output</em> to place your generated image underneath the sketch layer, or enable <em>Carry over AI</em> so Gemini edits the previous output with your new strokes.
+      </p>
+
+      <div class="dialog-actions">
+        <button type="button" id="doneHelpBtn" class="btn btn-primary">Got it</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/client/main.ts"></script>
+</body>
+</html>
