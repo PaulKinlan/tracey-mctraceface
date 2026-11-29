@@ -1,63 +1,103 @@
 # Trace AI Studio (`tracey-mctraceface`)
 
-Modernized Cloudflare Workers edition of **Tracey McTraceface (Trace AI)** — an interactive sketch-to-artwork studio powered by **Vite + TypeScript + Hono + Workers Static Assets** and **Google Gemini (`gemini-nano-banana-2.1`)**.
+An interactive sketch-to-artwork studio built on **Cloudflare Workers**, **Workers Static Assets**, **Hono**, and **Google Gemini** (`@google/genai`). Draw freehand or trace over a reference image on a pressure-sensitive HTML canvas, apply one of 8 artist style presets plus custom prompt guidance, iteratively refine generated outputs, and compare before/after results directly in the browser.
 
-- **Staging URL:** `https://tracey-mctraceface.kinlan-test.workers.dev`
+**Live:** [https://tracey-mctraceface.kinlan-test.workers.dev](https://tracey-mctraceface.kinlan-test.workers.dev)
 
-## Architecture
+## Features
 
-- **Frontend (`index.html`, `src/client/*`)**: Bundled by Vite and served directly at the edge via **Workers Static Assets** (zero external CDN scripts, zero `esm.town` / `val.run` dependencies).
-- **API Worker (`src/worker/*`)**: Hono HTTP handler on `/api/*` (`run_worker_first: ["/api/*"]`) handling:
-  - `GET /api/health` — runtime status, default model, and server-key capability flags
-  - `GET /api/models` — curated image model & style catalog, plus `?live=1` live Gemini model discovery
-  - `POST /api/generate` — sketch-to-image & iterative editing via `@google/genai`
-- **Shared Catalog (`src/shared/catalog.ts`)**: Single source of truth for model IDs, style presets, and payload limits.
+- **Sketch-to-Artwork & Iterative Refinement:** Transforms canvas sketches into full artworks using Google Gemini (`gemini-nano-banana-2.1` default, with selectable `gemini-2.5-flash-image`, custom model IDs, and live Gemini model discovery via `GET /api/models?live=1`).
+- **8 Built-in Artist Style Presets:** Auto / Creative, Oil Painting, Studio Photo, 3D Clay, Ink Illustration, Watercolor, Pixel Art, and Blueprint — combinable with up to 500 characters of custom prompt guidance.
+- **Responsive Drawing Studio:**
+  - Split-pane Sketch Pad and AI Output viewer (stacks cleanly on mobile) at selectable `512`, `768`, or `1024` px canvas resolutions.
+  - Pressure-sensitive pointer drawing (`Pen` & `Eraser`) with coalesced pointer events and Bezier smoothing.
+  - 40-step Undo/Redo stack (`Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`).
+  - Reference tracing layer (file upload or drag-and-drop) with adjustable opacity slider.
+  - **Re-trace Output** and **Carry over AI** iterative refinement workflows, plus interactive **Before/After** split comparison and **Trace Overlay** inspection.
+  - Client-side artwork gallery persisted in browser **IndexedDB** (with `localStorage` fallback).
+- **BYOK-First, CSRF-Safe Authentication:**
+  - Users supply their own Gemini API key in Settings; it is stored locally in browser storage and sent strictly via the `X-Gemini-Api-Key` HTTPS header (never in cookies).
+  - Optional server-side `GEMINI_API_KEY` remains dormant unless `ACCESS_TOKEN` is also configured and matched using constant-time SHA-256 + `timingSafeEqual` over `X-Access-Token` or `Authorization: Bearer`.
+- **Modern Accessible UI:** `light-dark()` + `color-scheme: light dark` with manual System/Light/Dark override, native `<dialog closedby="any">` modals, semantic landmarks, `aria-live="polite"` status announcements, and `:focus-visible` outlines.
 
-## Key Improvements Over Val Town Version
+## Architecture & Cloudflare Bindings
 
-- **Model Upgrade**: Upgraded default from `gemini-2.5-flash-image-preview` to **`gemini-nano-banana-2.1`**, with model selector, live model discovery, and custom model ID input.
-- **CSRF Security Fix**: Eliminated cookie-based BYOK transmission (`gemini_api_key` cookie is actively purged on load). Client sends BYOK keys over HTTPS via the `X-Gemini-Api-Key` header, stored in `localStorage` or `sessionStorage`.
-- **Token-Gated Server Secret**: `env.GEMINI_API_KEY` is never exposed to unauthenticated internet traffic; it can only be used if `env.ACCESS_TOKEN` is also configured and matched via constant-time `crypto.subtle.timingSafeEqual` over `X-Access-Token` / `Authorization: Bearer`.
-- **Studio Features**:
-  - Split-pane Sketch Pad & AI Output viewer (stacked on mobile)
-  - Pressure-sensitive pointer drawing (`Pen` & `Eraser`) with coalesced events and Bezier smoothing
-  - 40-step Undo/Redo stack (`Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`)
-  - 8 Artist Style Presets + custom prompt guidance
-  - Reference tracing layer (file picker or drag-and-drop) with opacity slider
-  - Iterative **Re-trace Output** & **Carry over AI** refinement
-  - Interactive **Before / After** split comparison slider & **Trace Overlay** mode
-  - Local artwork gallery persisted in browser **IndexedDB** (with `localStorage` fallback)
-- **Accessibility & Theming**:
-  - `light-dark()` + `color-scheme: light dark` with manual System/Light/Dark override
-  - Native `<dialog closedby="any">` modals with Safari light-dismiss fallback
-  - Semantic landmarks, explicit `<label for>`, `aria-live="polite"` status banner, `:focus-visible`, and keyboard shortcuts
+Vite bundles the zero-framework TypeScript frontend for Cloudflare Workers Static Assets, while `run_worker_first: ["/api/*"]` routes API requests directly to the Hono Worker.
 
-## Commands
+| Resource | Binding | Configuration | Purpose |
+| --- | --- | --- | --- |
+| **Static Assets** | `ASSETS` | `run_worker_first: ["/api/*"]` | Serves Vite-built studio frontend from the Cloudflare edge |
+| **Observability** | — | `observability.logs` | Structured JSON generation latency, model, and error telemetry |
 
-```bash
-npm install          # Install dependencies
-npm run dev          # Start Vite + Cloudflare Workers local dev server
-npm run typecheck    # Run TypeScript strict type checking
-npm test             # Run Vitest unit tests
-npm run build        # Build client assets and Worker bundle
-npm run deploy       # Build and deploy to Cloudflare Workers
+### Project Structure
+
+```text
+├── index.html                  # Studio UI shell
+├── src/
+│   ├── client/                 # Canvas engine, API client, dialogs, IndexedDB gallery, CSS
+│   ├── shared/catalog.ts       # Model catalog, 8 style presets & payload validation limits
+│   └── worker/
+│       ├── index.ts            # Hono Worker API entrypoint
+│       ├── auth.ts             # BYOK header & timing-safe ACCESS_TOKEN authentication
+│       └── gemini.ts           # @google/genai sketch generation & live model discovery
+└── test/worker.test.ts         # Vitest Worker API & auth tests
 ```
 
-## Secrets
+## API Reference
 
-Configure secrets via Wrangler (never in `wrangler.jsonc` or git):
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Returns `{ status, timestamp, defaultModel, serverKeyConfigured, serverAccessEnabled }` |
+| `GET` | `/api/models` | Public (`?live=1` requires auth) | Returns curated image models & 8 style presets; `?live=1` queries live Gemini image models |
+| `POST` | `/api/generate` | `X-Gemini-Api-Key` or `ACCESS_TOKEN` | Generates artwork from a base64 canvas sketch (and optional previous AI image) and returns raw image bytes with `X-Model-Used` and `X-Auth-Mode` headers |
 
-- `GEMINI_API_KEY` — Optional server-side Gemini API key (dormant unless `ACCESS_TOKEN` is also set).
-- `ACCESS_TOKEN` — Optional shared access token required in `X-Access-Token` or `Authorization: Bearer` to authorize server-side `GEMINI_API_KEY` usage.
+### Examples
+
+```bash
+# Inspect health and default model
+curl https://tracey-mctraceface.kinlan-test.workers.dev/api/health
+
+# Fetch curated models and style presets
+curl https://tracey-mctraceface.kinlan-test.workers.dev/api/models
+
+# Discover live image models using BYOK header
+curl "https://tracey-mctraceface.kinlan-test.workers.dev/api/models?live=1" \
+  -H "X-Gemini-Api-Key: $GEMINI_API_KEY"
+```
+
+## Configuration
+
+### Worker Secrets (Optional)
+
+By default the studio runs in **BYOK (Bring Your Own Key)** mode with zero secrets required. To optionally enable gated server-side generation, set **both** secrets via Wrangler:
+
+| Secret | Required | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | Optional | Server-side Gemini API key (unused unless `ACCESS_TOKEN` is also configured) |
+| `ACCESS_TOKEN` | Optional | Shared token required in `X-Access-Token` or `Authorization: Bearer` to unlock server-side `GEMINI_API_KEY` |
 
 ```bash
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put ACCESS_TOKEN
 ```
 
-## Cutover Checklist (`tracey-mctraceface.val.run`)
+## Local Development, Testing & Deployment
 
-1. Confirm `https://tracey-mctraceface.kinlan-test.workers.dev` passes health, UI, and generation smoke tests.
-2. Decide whether to keep BYOK-only (`ACCESS_TOKEN` unset) or enable gated demo access (`npx wrangler secret put ACCESS_TOKEN`).
-3. Set up the redirect or custom domain cutover from `tracey-mctraceface.val.run` to the Cloudflare Worker URL (`set_val_redirect` on `paulkinlan/tracey-mctraceface` once ready).
-4. Verify `https://tracey-mctraceface.val.run/` redirects cleanly and update `migration-tracker.html` / `tracker-data.json` via the main coordinator.
+```bash
+npm install
+
+# Start Vite + Cloudflare Workers local dev server
+npm run dev
+
+# Verification
+npm run typecheck    # Strict TypeScript checks (worker + client tsconfigs)
+npm test             # Run Vitest unit & route tests
+npm run cf-typegen   # Regenerate Worker types
+```
+
+### Deployment
+
+```bash
+npm run build        # Build static assets + Worker bundle
+npm run deploy       # Build and deploy to Cloudflare Workers
+```
