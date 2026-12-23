@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@google/genai": "^1.52.0",
-    "hono": "^4.13.17"
+    "hono": "^4.13.26"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.66.0",
